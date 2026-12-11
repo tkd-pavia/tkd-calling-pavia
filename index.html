@@ -65,6 +65,7 @@ label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:
 .bdg-b{background:rgba(180,100,40,.15);color:#CD8040;border:1px solid rgba(180,100,40,.3)}
 .back{display:flex;align-items:center;gap:5px;font-size:13px;color:var(--muted);cursor:pointer;margin-bottom:14px;background:none;border:none;padding:0;font-family:'Barlow',sans-serif}
 .back:hover{color:var(--light)}
+.st-t{width:100%;border-collapse:collapse;font-size:12px}.st-t th{text-align:left;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;font-weight:600;padding:4px 4px 6px;border-bottom:1px solid var(--border)}.st-t td{padding:6px 4px;white-space:nowrap;border-bottom:1px solid var(--border)}
 .empty{text-align:center;padding:2.5rem 1rem;color:var(--muted)}
 .empty i{font-size:36px;display:block;margin-bottom:10px;color:rgba(255,255,255,.15)}
 .cw{background:var(--dark3);border:1px solid var(--border);border-radius:var(--r);padding:.75rem;margin-bottom:12px}
@@ -133,6 +134,7 @@ input:focus,select:focus,textarea:focus{box-shadow:0 0 0 3px rgba(29,158,117,.13
   <div class="nav-r">
     <div id="sync-status" style="font-size:11px;display:flex;align-items:center;gap:5px"></div>
     <span id="nav-user-name" style="display:none;font-size:11px;font-weight:700;color:var(--teal);max-width:70px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis"></span>
+    <button id="nav-storico" class="btn btn-sm" onclick="showStorico()" title="Storico gare del club" style="display:none;border-color:rgba(244,162,38,.35);color:var(--gold)"><i class="ti ti-trophy"></i></button>
     <button id="nav-settings" class="btn btn-sm" onclick="showSettings()"><i class="ti ti-settings"></i></button>
     <button id="nav-compare" class="btn btn-sm" onclick="showCompare()"><i class="ti ti-chart-bar"></i></button>
     <button id="nav-add" class="btn btn-sm btn-teal" onclick="showAdd()"><i class="ti ti-plus"></i> Atleta</button>
@@ -248,6 +250,12 @@ input:focus,select:focus,textarea:focus{box-shadow:0 0 0 3px rgba(29,158,117,.13
   <div id="p-hdr" style="margin-bottom:12px"></div>
   <div class="tabs" id="p-tabs"></div>
   <div id="p-cnt"></div>
+</div>
+<div class="screen page" id="s-storico">
+  <button class="back" onclick="showHome()"><i class="ti ti-arrow-left"></i> Indietro</button>
+  <div class="pg-title">Storico gare</div>
+  <div class="tabs" id="st-tabs"></div>
+  <div id="st-cnt"></div>
 </div>
 <div class="screen page" id="s-activity">
   <button class="back" onclick="showHome()"><i class="ti ti-arrow-left"></i> Squadra</button>
@@ -907,7 +915,8 @@ function rGare(c,a){
     catHTML+='</table></div><p style="font-size:11px;color:var(--muted);margin-top:8px">"Attiva" = categoria in cui ha gareggiato negli ultimi 12 mesi. V-S conta gli incontri registrati in ogni torneo.</p></div>';
   }
 
-  c.innerHTML=careerHTML+catHTML+formHTML+histHTML;
+  var stBtn='<button class="btn btn-full" style="margin-bottom:12px;border-color:rgba(244,162,38,.35);color:var(--gold)" onclick="stFromProfile()"><i class="ti ti-trophy"></i> Storico completo: tutte le gare e i combattimenti</button>';
+  c.innerHTML=stBtn+careerHTML+catHTML+formHTML+histHTML;
   _gmIdx=0;
   addGaraMatch();
 }
@@ -1693,6 +1702,7 @@ var _session=null;
 function isCoach(){return _session&&_session.role==='coach'}
 function isAthlete(){return _session&&_session.role==='athlete'}
 function updateNav(){
+  var nst=document.getElementById('nav-storico');if(nst)nst.style.display=_session?'':'none';
   var nc=document.getElementById('nav-compare'),na=document.getElementById('nav-add');
   var nl=document.getElementById('nav-logout'),nn=document.getElementById('nav-user-name');
   var ns=document.getElementById('nav-settings');
@@ -1875,7 +1885,7 @@ function verifyCoachPin(){
   if(el.value===cp){_session={role:'coach'};document.getElementById('login-pin-wrap').style.display='none';updateNav();showHome();}
   else{if(err){err.textContent='PIN non corretto';err.style.display='block';}el.value='';el.focus();}
 }
-function logout(){_session=null;dC();_cache=null;updateNav();showLoginScreen()}
+function logout(){_session=null;_STATT=null;_STV="pan";dC();_cache=null;updateNav();showLoginScreen()}
 async function showPinMgmt(idx){
   if(!isCoach())return;
   var A=await gA();var a=A[idx];
@@ -1929,6 +1939,168 @@ setInterval(async function(){
     }
   }catch(e){setSyncStatus('error',e.message);}
 },10000);
+// ── STORICO CLUB ──────────────────────────────────────────────────────
+// Dati: storico.json (stesso sito). Gare: [data,atleta,gara,luogo,societa,eta,peso,cintura,pos,esito,V,S]
+// Incontri: [atleta,data,-,n,fase,avversario,societa_avv,vinto,punteggio,come]
+var _ST=null,_STV='pan',_STY='',_STATT=null,_STCLS='med',_STQ='',_STGQ='',_STOPEN={},_STATTIVI=false;
+function stNorm(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z ]/g,' ').split(/\s+/).filter(Boolean)}
+function stEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function stDate(d){var p=String(d).split('-');return p.length===3?p[2]+'/'+p[1]+'/'+p[0]:d}
+function stPct(v,t){return t>0?Math.round(v/t*100)+'%':'–'}
+async function loadStorico(){
+  if(_ST)return _ST;
+  var r=await fetch('storico.json?v='+Date.now());if(!r.ok)throw new Error('storico non disponibile');
+  var d=await r.json();
+  var gare=d.gare.map(function(g){return{d:g[0],a:g[1],gara:g[2],luogo:g[3],soc:g[4],eta:g[5],peso:g[6],cint:g[7],pos:g[8],esito:g[9],V:g[10],S:g[11],y:String(g[0]).slice(0,4),est:/\(estero\)/.test(g[2])}});
+  var key={};gare.forEach(function(g){key[g.a+'|'+g.d]=g});
+  var inc=d.incontri.map(function(k){var g=key[k[0]+'|'+k[1]];return{a:k[0],d:k[1],n:k[3],fase:k[4],opp:k[5],soc:k[6],w:k[7]===1,sc:k[8],come:k[9],g:g}});
+  _ST={atleti:d.atleti,gare:gare,inc:inc,agg:d.aggiornato};
+  return _ST;
+}
+function stFind(appName){
+  if(!_ST)return -1;var t=stNorm(appName);var key=t.slice().sort().join(' ');
+  var ex=_ST.atleti.findIndex(function(n){return stNorm(n).sort().join(' ')===key});if(ex>=0)return ex;
+  var c=_ST.atleti.map(function(n,i){return[i,stNorm(n)]}).filter(function(x){return t.every(function(w){return x[1].indexOf(w)>=0})||x[1].every(function(w){return t.indexOf(w)>=0})});
+  return c.length===1?c[0][0]:-1;
+}
+function stAgg(gs){
+  var o={g:gs.length,V:0,S:0,oro:0,arg:0,bro:0,nd:0};
+  gs.forEach(function(g){if(g.V==null)o.nd++;else{o.V+=g.V;o.S+=g.S}if(g.esito==='Oro')o.oro++;else if(g.esito==='Argento')o.arg++;else if(g.esito==='Bronzo')o.bro++});
+  o.inc=o.V+o.S;o.med=o.oro+o.arg+o.bro;return o;
+}
+function stGareF(){return _ST.gare.filter(function(g){return !_STY||g.y===_STY})}
+function stIncF(){return _ST.inc.filter(function(k){return !_STY||String(k.d).slice(0,4)===_STY})}
+function stMedals(o){return'<span style="white-space:nowrap">'+(o.oro?'<span style="color:#F4C430">●</span>'+o.oro+' ':'')+(o.arg?'<span style="color:#C0C7D1">●</span>'+o.arg+' ':'')+(o.bro?'<span style="color:#CD7F32">●</span>'+o.bro:'')+(o.med?'':'<span style="color:var(--muted)">–</span>')+'</span>'}
+function stEsitoPill(e){var c=e==='Oro'?'#F4C430':e==='Argento'?'#C0C7D1':e==='Bronzo'?'#CD7F32':'var(--muted)';return'<span style="font-size:11px;font-weight:700;color:'+c+';white-space:nowrap">'+stEsc(e||'')+'</span>'}
+
+async function showStorico(view){
+  if(!_session)return;
+  dC();show('storico');
+  var c=document.getElementById('st-cnt');
+  if(!_ST){c.innerHTML=ep('ti-loader','Carico lo storico…');try{await loadStorico()}catch(e){c.innerHTML=ep('ti-alert-triangle','Storico non disponibile: '+stEsc(e.message));return}}
+  if(view)_STV=view;
+  else if(isAthlete()&&_STATT==null){var a=(_cache||[])[_session.idx];var i=a?stFind(a.name):-1;if(i>=0){_STATT=i;_STV='scheda'}}
+  rStorico();
+}
+function stSetV(v){_STV=v;if(v!=='scheda')_STATT=_STATT;dC();rStorico()}
+function stSetY(y){_STY=y;dC();rStorico()}
+function stOpenAtl(i){_STATT=i;_STV='scheda';_STOPEN={};dC();rStorico();window.scrollTo(0,0)}
+function rStorico(){
+  var tabs=[['pan','ti-chart-pie','Panoramica'],['cls','ti-trophy','Classifiche'],['gare','ti-calendar-event','Gare'],['atl','ti-users','Atleti']];
+  var mine=isAthlete()?(function(){var a=(_cache||[])[_session.idx];return a?stFind(a.name):-1})():-1;
+  if(mine>=0)tabs.unshift(['me','ti-user','La mia carriera']);
+  var cur=_STV==='scheda'&&mine>=0&&_STATT===mine?'me':_STV;
+  document.getElementById('st-tabs').innerHTML=tabs.map(function(t){return'<button class="tab '+(t[0]===cur?'active':'')+'" onclick="'+(t[0]==='me'?'stOpenAtl('+mine+')':'stSetV(\''+t[0]+'\')')+'"><i class="ti '+t[1]+'"></i> '+t[2]+'</button>'}).join('');
+  var c=document.getElementById('st-cnt');
+  if(_STV==='scheda'&&_STATT!=null)return rStScheda(c,_STATT);
+  var years=Array.from(new Set(_ST.gare.map(function(g){return g.y}))).sort().reverse();
+  var yf=(_STV==='pan'||_STV==='cls')?'<div style="display:flex;gap:6px;align-items:center;margin-bottom:12px"><span style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em">Periodo</span><select onchange="stSetY(this.value)" style="width:auto;margin:0;padding:5px 8px"><option value="">Tutti gli anni</option>'+years.map(function(y){return'<option '+(y===_STY?'selected':'')+'>'+y+'</option>'}).join('')+'</select></div>':'';
+  if(_STV==='pan')rStPan(c,yf);else if(_STV==='cls')rStCls(c,yf);else if(_STV==='gare')rStGare(c);else rStAtl(c);
+}
+function rStPan(c,yf){
+  var gs=stGareF(),o=stAgg(gs),atl=new Set(gs.map(function(g){return g.a})).size,ev=new Set(gs.map(function(g){return g.d+'|'+g.gara})).size;
+  var h=yf+'<div class="hero" style="padding:1rem 1.25rem"><div style="font-family:\'Barlow Condensed\',sans-serif;font-weight:800;font-size:20px;color:#fff">'+(_STY?'Stagione '+_STY:'Tutto lo storico del club')+'</div><div style="font-size:11px;color:rgba(255,255,255,.5);margin-top:2px">Dati aggiornati al '+stDate(_ST.agg)+' · tkdtechnology.it e gare all\'estero</div></div>';
+  h+='<div class="g4" style="margin-bottom:8px">'+sc(ev,'Gare')+sc(gs.length,'Presenze')+sc(atl,'Atleti')+sc(o.inc,'Incontri')+'</div>';
+  h+='<div class="g4" style="margin-bottom:14px">'+sc(stPct(o.V,o.inc),'Vittorie',o.V>=o.S?'var(--teal)':'var(--red)')+sc(o.oro,'Ori','#F4C430')+sc(o.arg,'Argenti','#C0C7D1')+sc(o.bro,'Bronzi','#CD7F32')+'</div>';
+  if(!_STY)h+='<div class="card">'+st('ti-chart-bar','Andamento per anno')+'<div style="height:220px"><canvas id="st-ch-anni"></canvas></div></div>';
+  // fasce età
+  var by={};gs.forEach(function(g){var k=g.eta||'n.d.';(by[k]=by[k]||[]).push(g)});
+  var rows=Object.keys(by).map(function(k){return[k,stAgg(by[k])]}).sort(function(a,b){return b[1].g-a[1].g});
+  h+='<div class="card">'+st('ti-users-group','Per fascia d\'età')+'<table class="st-t"><tr><th>Fascia</th><th>Presenze</th><th>Vinti</th><th>Win %</th><th>Medaglie</th></tr>'+rows.map(function(r){return'<tr><td>'+stEsc(r[0])+'</td><td>'+r[1].g+'</td><td>'+r[1].V+'-'+r[1].S+'</td><td>'+stPct(r[1].V,r[1].inc)+'</td><td>'+stMedals(r[1])+'</td></tr>'}).join('')+'</table></div>';
+  // fasi
+  var ks=stIncF(),fasi=['Trentaduesimi','Sedicesimi','Ottavi','Quarti','Semifinale','Finale'];
+  h+='<div class="card">'+st('ti-tournament','Percentuale vittorie per fase')+fasi.map(function(f){var t=ks.filter(function(k){return k.fase===f}),w=t.filter(function(k){return k.w}).length;if(!t.length)return'';var p=Math.round(w/t.length*100);return'<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><div style="width:92px;font-size:12px">'+f+'</div><div style="flex:1;background:var(--dark3);border-radius:4px;height:16px;overflow:hidden"><div style="width:'+p+'%;height:100%;background:'+(p>=50?'var(--teal)':'var(--red)')+'"></div></div><div style="width:84px;text-align:right;font-size:12px">'+p+'% <span style="color:var(--muted)">('+w+'/'+t.length+')</span></div></div>'}).join('')+'</div>';
+  // modalità
+  var cm={};ks.forEach(function(k){var m=k.come||'n.d.';cm[m]=cm[m]||[0,0];cm[m][k.w?0:1]++});
+  h+='<div class="card">'+st('ti-flag','Come finiscono gli incontri')+'<table class="st-t"><tr><th>Modalità</th><th>Vinti</th><th>Persi</th></tr>'+Object.keys(cm).sort(function(a,b){return(cm[b][0]+cm[b][1])-(cm[a][0]+cm[a][1])}).map(function(m){return'<tr><td>'+stEsc(m)+'</td><td style="color:var(--teal)">'+cm[m][0]+'</td><td style="color:var(--red)">'+cm[m][1]+'</td></tr>'}).join('')+'</table></div>';
+  c.innerHTML=h;
+  if(!_STY){
+    var ys=Array.from(new Set(_ST.gare.map(function(g){return g.y}))).sort();
+    var ag=ys.map(function(y){return stAgg(_ST.gare.filter(function(g){return g.y===y}))});
+    var ch=new Chart(document.getElementById('st-ch-anni'),{data:{labels:ys,datasets:[
+      {type:'bar',label:'Ori',data:ag.map(function(a){return a.oro}),backgroundColor:'#F4C430',stack:'m'},
+      {type:'bar',label:'Argenti',data:ag.map(function(a){return a.arg}),backgroundColor:'#C0C7D1',stack:'m'},
+      {type:'bar',label:'Bronzi',data:ag.map(function(a){return a.bro}),backgroundColor:'#CD7F32',stack:'m'},
+      {type:'line',label:'% vittorie',data:ag.map(function(a){return a.inc?Math.round(a.V/a.inc*100):null}),borderColor:'#1D9E75',backgroundColor:'#1D9E75',yAxisID:'p',tension:.3}]},
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#8892A4',boxWidth:10,font:{size:10}}}},scales:{x:{stacked:true,ticks:{color:'#8892A4'},grid:{display:false}},y:{stacked:true,ticks:{color:'#8892A4'},grid:{color:'rgba(255,255,255,.05)'},title:{display:true,text:'Medaglie',color:'#8892A4'}},p:{position:'right',min:0,max:100,ticks:{color:'#1D9E75',callback:function(v){return v+'%'}},grid:{display:false}}}}});
+    CHS.push(ch);
+  }
+}
+function stRank(){
+  var gs=stGareF(),by={};gs.forEach(function(g){(by[g.a]=by[g.a]||[]).push(g)});
+  var att=new Set(_ST.gare.filter(function(g){return g.y===String(new Date().getFullYear())}).map(function(g){return g.a}));
+  return Object.keys(by).map(function(a){return{a:+a,o:stAgg(by[a]),att:att.has(+a)}}).filter(function(r){return !_STATTIVI||r.att});
+}
+function rStCls(c,yf){
+  var cl=[['med','Medaglie'],['vit','Vittorie'],['pct','% vittorie'],['gare','Presenze']];
+  var r=stRank();
+  if(_STCLS==='med')r.sort(function(a,b){return b.o.med-a.o.med||b.o.oro-a.o.oro||b.o.arg-a.o.arg||b.o.bro-a.o.bro});
+  else if(_STCLS==='vit')r.sort(function(a,b){return b.o.V-a.o.V||a.o.S-b.o.S});
+  else if(_STCLS==='pct'){var mn=_STY?5:15;r=r.filter(function(x){return x.o.inc>=mn});r.sort(function(a,b){return b.o.V/b.o.inc-a.o.V/a.o.inc||b.o.inc-a.o.inc})}
+  else r.sort(function(a,b){return b.o.g-a.o.g});
+  var h=yf+'<div class="stabs">'+cl.map(function(x){return'<button class="stab '+(x[0]===_STCLS?'active':'')+'" onclick="_STCLS=\''+x[0]+'\';rStorico()">'+x[1]+'</button>'}).join('')+'<button class="stab '+(_STATTIVI?'active':'')+'" onclick="_STATTIVI=!_STATTIVI;rStorico()"><i class="ti ti-flame" style="font-size:11px"></i> Solo attivi</button></div>';
+  if(_STCLS==='pct')h+='<p style="font-size:11px;color:var(--muted);margin:-4px 0 10px">Solo atleti con almeno '+(_STY?5:15)+' incontri nel periodo.</p>';
+  var mine=isAthlete()?(function(){var a=(_cache||[])[_session.idx];return a?stFind(a.name):-1})():-1;
+  h+=r.slice(0,50).map(function(x,i){var val=_STCLS==='med'?stMedals(x.o)+' <b style="margin-left:4px">'+x.o.med+'</b>':_STCLS==='vit'?'<b>'+x.o.V+'</b> <span style="color:var(--muted)">/ '+x.o.inc+'</span>':_STCLS==='pct'?'<b>'+stPct(x.o.V,x.o.inc)+'</b> <span style="color:var(--muted)">'+x.o.V+'-'+x.o.S+'</span>':'<b>'+x.o.g+'</b>';
+    var pc=i===0?'#F4C430':i===1?'#C0C7D1':i===2?'#CD7F32':'var(--muted)';
+    return'<div class="ac" onclick="stOpenAtl('+x.a+')" style="padding:9px 12px'+(x.a===mine?';border-color:var(--teal)':'')+'"><div style="width:26px;font-family:\'Barlow Condensed\',sans-serif;font-weight:800;font-size:18px;color:'+pc+'">'+(i+1)+'</div><div style="flex:1;min-width:0"><div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+stEsc(_ST.atleti[x.a])+(x.att?' <i class="ti ti-flame" style="color:var(--red);font-size:12px" title="Attivo quest\'anno"></i>':'')+'</div><div style="font-size:11px;color:var(--muted)">'+x.o.g+' gare · '+x.o.V+'-'+x.o.S+'</div></div><div style="text-align:right;font-size:13px">'+val+'</div></div>'}).join('')||ep('ti-mood-empty','Nessun atleta per questo filtro');
+  c.innerHTML=h;
+}
+function rStGare(c){
+  var ev={};_ST.gare.forEach(function(g){var k=g.d+'|'+g.gara;(ev[k]=ev[k]||{d:g.d,gara:g.gara,luogo:g.luogo,est:g.est,gs:[]}).gs.push(g)});
+  var q=stNorm(_STGQ);
+  var list=Object.keys(ev).map(function(k){return ev[k]}).filter(function(e){if(!q.length)return true;var t=stNorm(e.gara+' '+e.luogo+' '+e.d+' '+e.gs.map(function(g){return _ST.atleti[g.a]}).join(' '));return q.every(function(w){return t.join(' ').indexOf(w)>=0})}).sort(function(a,b){return b.d<a.d?-1:1});
+  var h='<input placeholder="Cerca gara, luogo, anno o atleta…" value="'+stEsc(_STGQ)+'" oninput="_STGQ=this.value;clearTimeout(window._stgt);window._stgt=setTimeout(function(){rStorico();var i=document.querySelector(\'#st-cnt input\');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},250)" style="margin:0 0 12px"/>';
+  h+='<div style="font-size:11px;color:var(--muted);margin-bottom:8px">'+list.length+' giornate di gara</div>';
+  h+=list.slice(0,120).map(function(e){var o=stAgg(e.gs),k=e.d+'|'+e.gara,op=_STOPEN[k];
+    var det=op?'<div style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px">'+e.gs.slice().sort(function(a,b){var r={Oro:0,Argento:1,Bronzo:2};return(r[a.esito]!=null?r[a.esito]:3)-(r[b.esito]!=null?r[b.esito]:3)}).map(function(g){return'<div onclick="event.stopPropagation();stOpenAtl('+g.a+')" style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);cursor:pointer"><div style="min-width:0"><div style="font-weight:600;font-size:13px">'+stEsc(_ST.atleti[g.a])+'</div><div style="font-size:11px;color:var(--muted)">'+stEsc((g.eta+' '+g.peso+' '+(g.cint||'')).trim())+'</div></div><div style="text-align:right">'+stEsitoPill(g.esito)+'<div style="font-size:11px;color:var(--muted)">'+(g.V==null?'n.d.':g.V+'-'+g.S)+'</div></div></div>'}).join('')+'</div>':'';
+    return'<div class="card" style="padding:.8rem 1rem;cursor:pointer" onclick="_STOPEN[\''+k.replace(/'/g,"\\'")+'\']=!_STOPEN[\''+k.replace(/'/g,"\\'")+'\'];rStorico()"><div style="display:flex;justify-content:space-between;gap:10px"><div style="min-width:0"><div style="font-size:11px;color:var(--muted)">'+stDate(e.d)+' · '+stEsc(e.luogo||'')+(e.est?' · <span style="color:var(--blue)">estero</span>':'')+'</div><div style="font-weight:700;font-size:14px;margin-top:2px">'+stEsc(e.gara.replace(' (estero)',''))+'</div><div style="font-size:11px;color:var(--muted);margin-top:2px">'+e.gs.length+' atlet'+(e.gs.length===1?'a':'i')+' · '+o.V+'-'+o.S+' incontri</div></div><div style="text-align:right;font-size:13px">'+stMedals(o)+'<div><i class="ti ti-chevron-'+(op?'up':'down')+'" style="color:var(--muted)"></i></div></div></div>'+det+'</div>'}).join('');
+  c.innerHTML=h;
+}
+function rStAtl(c){
+  var r=stRank(),q=stNorm(_STQ);
+  r=r.filter(function(x){var t=stNorm(_ST.atleti[x.a]);return q.every(function(w){return t.join(' ').indexOf(w)>=0})}).sort(function(a,b){return b.o.med-a.o.med||b.o.g-a.o.g});
+  var h='<input placeholder="Cerca atleta…" value="'+stEsc(_STQ)+'" oninput="_STQ=this.value;clearTimeout(window._stat);window._stat=setTimeout(function(){rStorico();var i=document.querySelector(\'#st-cnt input\');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},250)" style="margin:0 0 8px"/>';
+  h+='<div class="stabs"><button class="stab '+(_STATTIVI?'active':'')+'" onclick="_STATTIVI=!_STATTIVI;rStorico()"><i class="ti ti-flame" style="font-size:11px"></i> Solo attivi '+new Date().getFullYear()+'</button></div>';
+  h+='<div style="font-size:11px;color:var(--muted);margin-bottom:8px">'+r.length+' atleti</div>';
+  h+=r.map(function(x){var gs=_ST.gare.filter(function(g){return g.a===x.a});var last=gs.reduce(function(m,g){return g.d>m?g.d:m},'');
+    return'<div class="ac" onclick="stOpenAtl('+x.a+')" style="padding:9px 12px"><div style="flex:1;min-width:0"><div style="font-weight:600">'+stEsc(_ST.atleti[x.a])+(x.att?' <i class="ti ti-flame" style="color:var(--red);font-size:12px"></i>':'')+'</div><div style="font-size:11px;color:var(--muted)">'+x.o.g+' gare · ultima '+stDate(last)+'</div></div><div style="text-align:right;font-size:12px">'+stMedals(x.o)+'<div style="color:var(--muted)">'+stPct(x.o.V,x.o.inc)+' vinti</div></div></div>'}).join('');
+  c.innerHTML=h;
+}
+function rStScheda(c,i){
+  var gs=_ST.gare.filter(function(g){return g.a===i}).sort(function(a,b){return b.d<a.d?-1:1});
+  var ks=_ST.inc.filter(function(k){return k.a===i});
+  var o=stAgg(gs),name=_ST.atleti[i];
+  var ys=Array.from(new Set(gs.map(function(g){return g.y}))).sort();
+  var h='<button class="back" onclick="stSetV(\'atl\')"><i class="ti ti-arrow-left"></i> Atleti</button>';
+  h+='<div class="hero" style="padding:1rem 1.25rem"><div style="font-family:\'Barlow Condensed\',sans-serif;font-weight:800;font-size:24px;color:#fff;line-height:1.1">'+stEsc(name)+'</div><div style="font-size:12px;color:rgba(255,255,255,.55);margin-top:4px">'+gs.length+' gare dal '+stDate(gs.length?gs[gs.length-1].d:'')+' al '+stDate(gs.length?gs[0].d:'')+'</div></div>';
+  h+='<div class="g4" style="margin-bottom:8px">'+sc(o.g,'Gare')+sc(o.oro,'Ori','#F4C430')+sc(o.arg,'Argenti','#C0C7D1')+sc(o.bro,'Bronzi','#CD7F32')+'</div>';
+  h+='<div class="g4" style="margin-bottom:14px">'+sc(o.inc,'Incontri')+sc(o.V,'Vinti','var(--teal)')+sc(o.S,'Persi','var(--red)')+sc(stPct(o.V,o.inc),'% vittorie',o.V>=o.S?'var(--teal)':'var(--red)')+'</div>';
+  if(ys.length>1)h+='<div class="card">'+st('ti-chart-line','Stagione per stagione')+'<div style="height:180px"><canvas id="st-ch-atl"></canvas></div></div>';
+  // fasi e avversari
+  var fasi=['Sedicesimi','Ottavi','Quarti','Semifinale','Finale'];
+  var fh=fasi.map(function(f){var t=ks.filter(function(k){return k.fase===f});if(!t.length)return'';var w=t.filter(function(k){return k.w}).length;return'<div class="sc" style="padding:.5rem"><div class="sc-v" style="font-size:18px;color:'+(w*2>=t.length?'var(--teal)':'var(--red)')+'">'+w+'-'+(t.length-w)+'</div><div class="sc-l">'+f+'</div></div>'}).join('');
+  if(fh)h+='<div class="card">'+st('ti-tournament','Per fase')+'<div class="gauto">'+fh+'</div></div>';
+  var opp={};ks.forEach(function(k){if(!k.opp||k.opp==='n.d.'||/^n\.d\./.test(k.opp))return;var key=stNorm(k.opp)[0]+'|'+(stNorm(k.soc).slice(0,3).join(' '));(opp[key]=opp[key]||{n:k.opp,soc:k.soc,w:0,l:0,list:[]});var r=opp[key];if(k.opp.length>r.n.length&&k.opp.indexOf('.')<0)r.n=k.opp;k.w?r.w++:r.l++;r.list.push(k)});
+  var rec=Object.keys(opp).map(function(k){return opp[k]}).filter(function(r){return r.w+r.l>=2}).sort(function(a,b){return(b.w+b.l)-(a.w+a.l)||b.l-a.l});
+  if(rec.length)h+='<div class="card">'+st('ti-swords','Avversari incontrati più volte')+rec.slice(0,8).map(function(r){return'<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border)"><div style="min-width:0"><div style="font-weight:600;font-size:13px">'+stEsc(r.n)+'</div><div style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+stEsc(r.soc||'')+'</div></div><div style="font-family:\'Barlow Condensed\',sans-serif;font-weight:800;font-size:18px;color:'+(r.w>=r.l?'var(--teal)':'var(--red)')+'">'+r.w+'-'+r.l+'</div></div>'}).join('')+'</div>';
+  // elenco gare con incontri
+  h+=st('ti-list','Tutte le gare');
+  h+=gs.map(function(g,j){var m=ks.filter(function(k){return k.d===g.d}).sort(function(a,b){return(a.n||0)-(b.n||0)});var key='a'+i+'_'+j,op=_STOPEN[key];
+    var det=op?(m.length?m.map(function(k){return'<div style="display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--border)"><div style="width:6px;align-self:stretch;border-radius:3px;background:'+(k.w?'var(--teal)':'var(--red)')+'"></div><div style="flex:1;min-width:0"><div style="font-size:11px;color:var(--muted)">'+stEsc(k.fase||'')+(k.n?' · incontro '+k.n:'')+'</div><div style="font-weight:600;font-size:13px">'+stEsc(k.opp||'n.d.')+'</div><div style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+stEsc(k.soc||'')+'</div></div><div style="text-align:right;white-space:nowrap"><div style="font-weight:700;font-size:12px;color:'+(k.w?'var(--teal)':'var(--red)')+'">'+(k.w?'Vinto':'Perso')+'</div><div style="font-size:11px;color:var(--muted)">'+stEsc(k.sc||'')+(k.come&&k.come!=='Punti'?' · '+stEsc(k.come):'')+'</div></div></div>'}).join(''):'<div style="font-size:12px;color:var(--muted);padding-top:8px;border-top:1px solid var(--border)">'+(g.V===0&&g.S===0?'Unico/a in categoria: medaglia senza combattere.':g.V!=null?g.V+' vittorie e '+g.S+' sconfitte (dettaglio incontri non disponibile).':'Dettaglio non disponibile.')+'</div>'):'';
+    return'<div class="card" style="padding:.75rem 1rem;cursor:pointer" onclick="_STOPEN[\''+key+'\']=!_STOPEN[\''+key+'\'];rStorico()"><div style="display:flex;justify-content:space-between;gap:10px"><div style="min-width:0"><div style="font-size:11px;color:var(--muted)">'+stDate(g.d)+' · '+stEsc(g.luogo||'')+'</div><div style="font-weight:700;font-size:14px">'+stEsc(g.gara.replace(' (estero)',''))+(g.est?' <span style="font-size:10px;color:var(--blue);font-weight:600">ESTERO</span>':'')+'</div><div style="font-size:11px;color:var(--muted)">'+stEsc((g.eta+' '+g.peso+' '+(g.cint||'')).trim())+'</div></div><div style="text-align:right">'+stEsitoPill(g.esito)+'<div style="font-size:12px;color:var(--muted)">'+(g.V==null?'':g.V+'-'+g.S)+'</div><i class="ti ti-chevron-'+(op?'up':'down')+'" style="color:var(--muted)"></i></div></div>'+det+'</div>'}).join('');
+  c.innerHTML=h;
+  if(ys.length>1){
+    var ag=ys.map(function(y){return stAgg(gs.filter(function(g){return g.y===y}))});
+    CHS.push(new Chart(document.getElementById('st-ch-atl'),{data:{labels:ys,datasets:[
+      {type:'bar',label:'Medaglie',data:ag.map(function(a){return a.med}),backgroundColor:'#F4A226',yAxisID:'y'},
+      {type:'bar',label:'Gare',data:ag.map(function(a){return a.g}),backgroundColor:'rgba(136,146,164,.35)',yAxisID:'y'},
+      {type:'line',label:'% vittorie',data:ag.map(function(a){return a.inc?Math.round(a.V/a.inc*100):null}),borderColor:'#1D9E75',backgroundColor:'#1D9E75',yAxisID:'p',tension:.3}]},
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#8892A4',boxWidth:10,font:{size:10}}}},scales:{x:{ticks:{color:'#8892A4'},grid:{display:false}},y:{beginAtZero:true,ticks:{color:'#8892A4',precision:0},grid:{color:'rgba(255,255,255,.05)'}},p:{position:'right',min:0,max:100,ticks:{color:'#1D9E75',callback:function(v){return v+'%'}},grid:{display:false}}}}}));
+  }
+}
+
+async function stFromProfile(){var a=(_cache||[])[CUR];try{await loadStorico()}catch(e){}var i=a?stFind(a.name):-1;if(i>=0){_STATT=i;_STV='scheda';_STOPEN={}}showStorico(i>=0?'scheda':'atl')}
 </script>
 </body>
 </html>
